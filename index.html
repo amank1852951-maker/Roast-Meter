@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neon Reflex Arena</title>
+  <style>
+    :root {
+      --bg: #070911;
+      --card: #111627;
+      --neon: #00f5d4;
+      --pink: #ff2a85;
+      --red: #ff3b30;
+      --green: #00e676;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; min-height: 100vh; padding: 16px;
+      background: radial-gradient(circle at top, #182242, var(--bg) 65%);
+      color: #fff; display: flex; justify-content: center; align-items: center;
+    }
+    .app {
+      width: 100%; max-width: 440px; background: var(--card);
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 24px;
+      padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+    }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .badge {
+      font-size: 12px; font-weight: 700; letter-spacing: 1px;
+      padding: 6px 10px; border-radius: 999px;
+      background: rgba(0,245,212,0.14); color: var(--neon); border: 1px solid rgba(0,245,212,0.35);
+    }
+    input {
+      width: 100%; padding: 12px 14px; border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.16); background: #0a0e1a;
+      color: #fff; font-size: 15px; margin-top: 12px; outline: none;
+    }
+    input:focus { border-color: var(--neon); }
+    .arena {
+      margin-top: 14px; border-radius: 20px; padding: 28px 18px;
+      text-align: center; cursor: pointer; user-select: none;
+      background: linear-gradient(145deg, #17203b, #0e1324);
+      border: 2px solid rgba(255,255,255,0.12); transition: 0.15s;
+    }
+    .arena.wait { background: linear-gradient(145deg, #5a121d, #2b070d); border-color: var(--red); }
+    .arena.go {
+      background: linear-gradient(145deg, #075e38, #032c1a);
+      border-color: var(--green); box-shadow: 0 0 30px rgba(0,230,118,0.35);
+    }
+    .round { font-size: 13px; color: #9fb0d0; }
+    .big { font-size: 36px; font-weight: 900; margin: 10px 0 6px; }
+    .ms { font-size: 48px; font-weight: 900; color: var(--neon); }
+    .sub { font-size: 14px; color: #d8e1f2; margin-top: 8px; min-height: 20px; }
+    .board {
+      margin-top: 16px; background: #0a0e1a; border-radius: 16px;
+      padding: 14px; border: 1px solid rgba(255,255,255,0.08);
+    }
+    .board-title { font-size: 13px; font-weight: 700; color: var(--pink); margin-bottom: 8px; }
+    .row {
+      display: flex; justify-content: space-between; padding: 8px 10px;
+      border-radius: 10px; background: rgba(255,255,255,0.03); margin-bottom: 6px;
+      font-size: 14px;
+    }
+    .row:last-child { margin-bottom: 0; }
+    .btn {
+      width: 100%; margin-top: 10px; padding: 10px; border: none; border-radius: 12px;
+      background: rgba(255,255,255,0.08); color: #fff; font-weight: 600; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top">
+      <div class="badge">NEON REFLEX ARENA</div>
+      <div class="round" id="roundLabel">Round 1 / 3</div>
+    </div>
+
+    <input id="playerName" type="text" maxlength="18" placeholder="अपना या दोस्त का नाम लिखो (जैसे: Aman)" />
+
+    <div id="arena" class="arena">
+      <div class="big" id="title">READY?</div>
+      <div class="ms" id="ms">-- ms</div>
+      <div class="sub" id="sub">यहाँ टैप करो। हरा होते ही बिजली की तरह दबाओ!</div>
+    </div>
+
+    <div class="board">
+      <div class="board-title">SQUAD LEADERBOARD (BEST AVG)</div>
+      <div id="list"></div>
+      <button class="btn" id="resetBoard" type="button">Leaderboard Reset</button>
+    </div>
+  </div>
+
+  <script>
+    const arena = document.getElementById("arena");
+    const title = document.getElementById("title");
+    const msEl = document.getElementById("ms");
+    const sub = document.getElementById("sub");
+    const roundLabel = document.getElementById("roundLabel");
+    const nameInput = document.getElementById("playerName");
+    const listEl = document.getElementById("list");
+    const resetBtn = document.getElementById("resetBoard");
+
+    let state = "idle"; // idle | wait | go
+    let timer = null;
+    let startTime = 0;
+    let round = 1;
+    let times = [];
+
+    function beep(freq = 600, dur = 0.09) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = freq;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + dur);
+      } catch (_) {}
+    }
+
+    function getRank(avg) {
+      if (avg < 190) return "S-TIER HACKER";
+      if (avg < 260) return "PRO LOBBY";
+      if (avg < 360) return "AVERAGE";
+      return "BOT / LAG";
+    }
+
+    function loadBoard() {
+      return JSON.parse(localStorage.getItem("neon_reflex_board") || "[]");
+    }
+
+    function saveScore(name, avg) {
+      const board = loadBoard();
+      board.push({ name: name || "Player", avg, rank: getRank(avg) });
+      board.sort((a, b) => a.avg - b.avg);
+      localStorage.setItem("neon_reflex_board", JSON.stringify(board.slice(0, 6)));
+      renderBoard();
+    }
+
+    function renderBoard() {
+      const board = loadBoard();
+      if (!board.length) {
+        listEl.innerHTML = `<div class="row"><span>अभी कोई स्कोर नहीं</span><span>--</span></div>`;
+        return;
+      }
+      listEl.innerHTML = board.map((item, i) => `
+        <div class="row">
+          <span>#${i + 1} ${item.name} · <b>${item.rank}</b></span>
+          <span>${item.avg} ms</span>
+        </div>
+      `).join("");
+    }
+
+    resetBtn.addEventListener("click", () => {
+      localStorage.removeItem("neon_reflex_board");
+      renderBoard();
+    });
+
+    arena.addEventListener("click", () => {
+      if (state === "idle") {
+        state = "wait";
+        arena.className = "arena wait";
+        title.textContent = "WAIT...";
+        msEl.textContent = "•••";
+        sub.textContent = "लाल में दबाया तो FOUL!";
+        beep(260, 0.06);
+        timer = setTimeout(() => {
+          state = "go";
+          arena.className = "arena go";
+          title.textContent = "TAP NOW!";
+          msEl.textContent = "GO!";
+          sub.textContent = "अभी दबाओ!";
+          startTime = performance.now();
+          beep(920, 0.12);
+        }, 1100 + Math.random() * 2400);
+      } else if (state === "wait") {
+        clearTimeout(timer);
+        state = "idle";
+        arena.className = "arena";
+        title.textContent = "FOUL!";
+        msEl.textContent = "TOO FAST";
+        sub.textContent = "जल्दी दबा दिया 😂 फिर से Round " + round + " के लिए टैप करो।";
+        beep(170, 0.18);
+      } else if (state === "go") {
+        const score = Math.round(performance.now() - startTime);
+        times.push(score);
+        beep(1180, 0.08);
+        state = "idle";
+        arena.className = "arena";
+        msEl.textContent = score + " ms";
+
+        if (round < 3) {
+          title.textContent = "NICE!";
+          sub.textContent = `Round ${round} पूरा। Round ${round + 1} के लिए टैप करो।`;
+          round++;
+          roundLabel.textContent = `Round ${round} / 3`;
+        } else {
+          const avg = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
+          const rank = getRank(avg);
+          title.textContent = rank;
+          sub.textContent = `3-Round Avg: ${avg} ms — Leaderboard में सेव हो गया!`;
+          saveScore(nameInput.value.trim(), avg);
+          round = 1;
+          times = [];
+          roundLabel.textContent = "Round 1 / 3";
+        }
+      }
+    });
+
+    renderBoard();
+  </script>
+</body>
+</html>
